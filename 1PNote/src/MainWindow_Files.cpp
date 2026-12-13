@@ -39,7 +39,7 @@ void MainWindow::CmdOpenFile() {
     ofn.hwndOwner = m_hwnd;
     const std::wstring filter = MakeFileFilter({
         { Tr(L"1P Note 문서 (*.1pn)"), L"*.1pn" },
-        { Tr(L"RTF / 텍스트 (*.rtf;*.txt)"), L"*.rtf;*.txt" },
+        { Tr(L"RTF / 텍스트 (*.rtf;*.txt;*.md;*.markdown)"), L"*.rtf;*.txt;*.md;*.markdown" },
         { Tr(L"모든 파일 (*.*)"), L"*.*" } });
     ofn.lpstrFilter = filter.c_str();
     ofn.lpstrFile = buf.data();
@@ -154,14 +154,19 @@ bool MainWindow::SaveDocAt(int index, bool saveAs) {
         ofn.hwndOwner = m_hwnd;
         const std::wstring filter = MakeFileFilter({
             { Tr(L"1P Note 문서 (*.1pn)"), L"*.1pn" },
+            { Tr(L"텍스트 파일 (*.txt)"), L"*.txt" },
             { Tr(L"모든 파일 (*.*)"), L"*.*" } });
         ofn.lpstrFilter = filter.c_str();
         ofn.lpstrFile = fileBuf.data();
         ofn.nMaxFile = (DWORD)fileBuf.size();
-        ofn.lpstrDefExt = L"1pn";
         ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
         if (!GetSaveFileNameW(&ofn)) return false;
         targetPath = fileBuf.data();
+        size_t slash = targetPath.find_last_of(L"\\/");
+        size_t dot = targetPath.find_last_of(L'.');
+        if (dot == std::wstring::npos || (slash != std::wstring::npos && dot < slash + 1)) {
+            targetPath += ofn.nFilterIndex == 1 ? L".1pn" : L".txt";
+        }
     }
 
     if (SaveDocumentToFile(doc, targetPath)) {

@@ -22,6 +22,8 @@ static std::wstring Utf8ToW(const std::string& s) {
     return out;
 }
 
+static bool SavePlainTextDocument(const DocumentData& doc, const std::wstring& path);
+
 DocumentData::DocumentData() {
     RefTabData defRef;
     defRef.title = Tr(L"참고 1");
@@ -75,6 +77,12 @@ bool WriteFileAtomic(const std::wstring& path, const std::string& data) {
 }
 
 bool SaveDocumentToFile(const DocumentData& doc, const std::wstring& path) {
+    size_t slash = path.find_last_of(L"\\/");
+    size_t dot = path.find_last_of(L'.');
+    bool isOnePn = dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash)
+        && _wcsicmp(path.c_str() + dot, L".1pn") == 0;
+    if (!isOnePn) return SavePlainTextDocument(doc, path);
+
     std::ostringstream ofs(std::ios::binary);
 
     const char magic[4] = { 'F', 'D', 'O', 'C' };
@@ -198,6 +206,9 @@ bool LoadDocumentFromFile(const std::wstring& path, DocumentData& outDoc) {
         // Fallback: load plain text or raw RTF
         ifs.seekg(0, std::ios::beg);
         std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+        if (raw.size() >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF) {
+            raw.erase(0, 3);
+        }
         doc.rtfContent = raw;
         doc.modified = false;
         outDoc = std::move(doc);
@@ -256,14 +267,48 @@ void SetRichEditRtf(HWND hRichEdit, const std::string& rtf) {
     }
 }
 
-bool SaveSessionToFile(const std::wstring& path, const std::vector<DocumentData>& docs, int activeDoc) {
+static bool SavePlainTextDocument(const DocumentData& doc, const std::wstring& path) {
+    HWND edit = CreateWindowExW(0, MSFTEDIT_CLASS, L"", WS_POPUP | ES_MULTILINE,
+        0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!edit) return false;
+
+    SetRichEditRtf(edit, doc.rtfContent);
+    std::string utf16;
+    EDITSTREAM es = {};
+    es.dwCookie = reinterpret_cast<DWORD_PTR>(&utf16);
+    es.pfnCallback = StreamOutCb;
+    SendMessageW(edit, EM_STREAMOUT, SF_TEXT | SF_UNICODE, reinterpret_cast<LPARAM>(&es));
+    DestroyWindow(edit);
+    if (es.dwError != 0 || utf16.size() % sizeof(wchar_t) != 0) return false;
+
+    std::wstring text(utf16.size() / sizeof(wchar_t), L'\0');
+    if (!utf16.empty()) memcpy(&text[0], utf16.data(), utf16.size());
+    if (!text.empty() && text[0] == 0xFEFF) text.erase(0, 1);
+    return WriteFileAtomic(path, WToUtf8(text));
+}
+
+bool SaveSessionToFile(const std::wstring& path, const std::vector<DocumentData>& docs, int activeDoc, const std::vector<bool>* includedDocs) {
+    if (includedDocs && includedDocs->size() != docs.size()) return false;
+
+    uint32_t docCount = 0;
+    uint32_t savedActiveDoc = 0;
+    for (size_t i = 0; i < docs.size(); ++i) {
+        bool include = !includedDocs || (*includedDocs)[i];
+        if (include) {
+            if ((int)i == activeDoc) savedActiveDoc = docCount;
+            ++docCount;
+        }
+    }
+
     std::ostringstream ofs(std::ios::binary);
     const char magic[4] = { '1', 'P', 'N', 'S' };
     ofs.write(magic, 4);
     WriteU32(ofs, 6);
-    WriteU32(ofs, (uint32_t)(activeDoc < 0 ? 0 : activeDoc));
-    WriteU32(ofs, (uint32_t)docs.size());
-    for (const auto& doc : docs) {
+    WriteU32(ofs, savedActiveDoc);
+    WriteU32(ofs, docCount);
+    for (size_t i = 0; i < docs.size(); ++i) {
+        if (includedDocs && !(*includedDocs)[i]) continue;
+        const auto& doc = docs[i];
         WriteString(ofs, WToUtf8(doc.filePath));
         WriteString(ofs, WToUtf8(doc.displayName));
         WriteString(ofs, doc.rtfContent);

@@ -897,7 +897,19 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         if (m_settings.saveSession) {
             SyncCurrentDocFromEditor();
             SyncAllDocRtf();
-            SaveSessionToFile(GetSessionFilePath(), m_docs, m_activeDoc);
+            std::vector<bool> includedDocs;
+            includedDocs.reserve(m_docs.size());
+            bool hasSessionDocs = false;
+            for (size_t i = 0; i < m_docs.size(); ++i) {
+                bool include = !IsUntitledEmptyDoc((int)i);
+                includedDocs.push_back(include);
+                hasSessionDocs = hasSessionDocs || include;
+            }
+            if (hasSessionDocs) {
+                SaveSessionToFile(GetSessionFilePath(), m_docs, m_activeDoc, &includedDocs);
+            } else {
+                DeleteFileW(GetSessionFilePath().c_str());
+            }
             saveWindowPlacement();
             DestroyWindow(m_hwnd);
             return 0;

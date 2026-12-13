@@ -125,7 +125,7 @@ bool SaveDocumentToFile(const DocumentData& doc, const std::wstring& path);
 bool LoadDocumentFromFile(const std::wstring& path, DocumentData& outDoc);
 
 // Session persistence
-bool SaveSessionToFile(const std::wstring& path, const std::vector<DocumentData>& docs, int activeDoc);
+bool SaveSessionToFile(const std::wstring& path, const std::vector<DocumentData>& docs, int activeDoc, const std::vector<bool>* includedDocs = nullptr);
 bool LoadSessionFromFile(const std::wstring& path, std::vector<DocumentData>& outDocs, int& outActiveDoc);
 
 // RichEdit RTF streaming helpers
